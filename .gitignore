@@ -1,0 +1,8 @@
+# 不要把韌體檔案提交進 repo，只提供官方 CDN 連結
+*.zip
+*.bin
+*.sig
+
+node_modules/
+.DS_Store
+Thumbs.db
