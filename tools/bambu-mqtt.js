@@ -125,12 +125,13 @@ const sock = tls.connect({ host: IP, port: 8883, rejectUnauthorized: false }, ()
   sock.write(connectPacket('bblp', CODE));
 });
 
-// started: 印表機已回應這次的 start；active: 看過進行中的狀態。
-// 印表機會重送上一次升級留下的 UPGRADE_SUCCESS，沒有這兩個旗標會把舊結果當成這次的。
-let buf = Buffer.alloc(0), connected = false, sent = false, started = false, active = false;
+// active: 送出指令後看過進行中的狀態。印表機可能重送上一次升級留下的 UPGRADE_SUCCESS／UPGRADE_FAIL，
+// 沒看過進行中就收到的結果，分不出是不是這次的，一律不採用。
+let buf = Buffer.alloc(0), connected = false, sent = false, active = false;
+const uncertain = (why) => console.error(`${why}；升級可能仍在進行，請看印表機螢幕確認，不要斷電。`);
 const deadline = setTimeout(() => {
   console.log('\n(逾時結束)');
-  if (action === 'upgrade') console.error('沒有等到升級結果，請看印表機螢幕確認，不要直接斷電。');
+  if (action === 'upgrade') uncertain('沒有等到升級結果');
   sock.destroy();
   process.exit(action === 'upgrade' ? 7 : 0);
 }, action === 'upgrade' ? 900000 : 20000);
@@ -177,8 +178,7 @@ sock.on('data', (d) => {
       }
       if (j.upgrade && j.upgrade.command === 'start') {
         console.log(`>> upgrade.start 回應: result=${j.upgrade.result} reason=${j.upgrade.reason || '-'}`);
-        started = true;
-        if (/^fail/i.test(j.upgrade.result || '')) done(6);
+        if (/^fail/i.test(j.upgrade.result || '')) { uncertain('印表機拒絕了這次的指令'); done(6); }
       }
 
       const us = j.print && j.print.upgrade_state;
@@ -186,16 +186,19 @@ sock.on('data', (d) => {
         console.log(`[升級狀態] status=${us.status} progress=${us.progress}% module=${us.module} ` +
                     `err=${us.err_code} msg=${us.message || '-'} ota_new=${us.ota_new_version_number || '-'}`);
         if (action === 'status') done(0);
-        if (us.status === 'UPGRADE_SUCCESS') { if (active) done(0); }
-        else if (us.status === 'UPGRADE_FAIL') { if (started || active) done(6); }
-        else if (us.status && us.status !== 'IDLE') active = true;
+        if (us.status === 'UPGRADE_SUCCESS') { if (active) done(0); else uncertain('這可能是上一次的結果，繼續等待'); }
+        else if (us.status === 'UPGRADE_FAIL') {
+          if (active) { console.error('升級失敗。請先看印表機螢幕確認已停止，再決定是否斷電或重試。'); done(6); }
+          uncertain('這可能是上一次的結果，繼續等待');
+        } else if (sent && us.status && us.status !== 'IDLE') active = true;
       }
     }
   }
 });
 
-sock.on('error', (e) => { console.error('連線錯誤: ' + e.message); process.exit(5); });
+sock.on('error', (e) => { console.error('連線錯誤: ' + e.message); if (sent && action === 'upgrade') uncertain('連線中斷'); process.exit(5); });
 sock.on('close', () => {
-  console.error(connected ? '連線中斷，沒有等到結果；升級可能仍在進行，請看印表機螢幕，不要斷電。' : '連線已關閉（未完成握手）');
+  if (sent && action === 'upgrade') uncertain('連線中斷，沒有等到結果');
+  else console.error(connected ? '連線中斷，沒有等到結果。' : '連線已關閉（未完成握手）');
   process.exit(5);
 });
