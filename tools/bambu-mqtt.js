@@ -125,14 +125,20 @@ const sock = tls.connect({ host: IP, port: 8883, rejectUnauthorized: false }, ()
   sock.write(connectPacket('bblp', CODE));
 });
 
-let buf = Buffer.alloc(0), connected = false, sent = false;
+// started: 印表機已回應這次的 start；active: 看過進行中的狀態。
+// 印表機會重送上一次升級留下的 UPGRADE_SUCCESS，沒有這兩個旗標會把舊結果當成這次的。
+let buf = Buffer.alloc(0), connected = false, sent = false, started = false, active = false;
 const deadline = setTimeout(() => {
   console.log('\n(逾時結束)');
+  if (action === 'upgrade') console.error('沒有等到升級結果，請看印表機螢幕確認，不要直接斷電。');
   sock.destroy();
-  process.exit(0);
+  process.exit(action === 'upgrade' ? 7 : 0);
 }, action === 'upgrade' ? 900000 : 20000);
 
-const done = (code) => { clearTimeout(deadline); sock.destroy(); process.exit(code); };
+// CONNECT 宣告 60 秒 keepalive，升級要等 10 分鐘以上，不送 PINGREQ 會被 broker 斷線
+const keepalive = setInterval(() => { if (connected) sock.write(pkt(12, 0, Buffer.alloc(0))); }, 30000);
+
+const done = (code) => { clearTimeout(deadline); clearInterval(keepalive); sock.destroy(); process.exit(code); };
 
 sock.on('data', (d) => {
   buf = Buffer.concat([buf, d]);
@@ -171,6 +177,8 @@ sock.on('data', (d) => {
       }
       if (j.upgrade && j.upgrade.command === 'start') {
         console.log(`>> upgrade.start 回應: result=${j.upgrade.result} reason=${j.upgrade.reason || '-'}`);
+        started = true;
+        if (/^fail/i.test(j.upgrade.result || '')) done(6);
       }
 
       const us = j.print && j.print.upgrade_state;
@@ -178,11 +186,16 @@ sock.on('data', (d) => {
         console.log(`[升級狀態] status=${us.status} progress=${us.progress}% module=${us.module} ` +
                     `err=${us.err_code} msg=${us.message || '-'} ota_new=${us.ota_new_version_number || '-'}`);
         if (action === 'status') done(0);
-        if (us.status === 'UPGRADE_SUCCESS' || us.status === 'UPGRADE_FAIL') done(0);
+        if (us.status === 'UPGRADE_SUCCESS') { if (active) done(0); }
+        else if (us.status === 'UPGRADE_FAIL') { if (started || active) done(6); }
+        else if (us.status && us.status !== 'IDLE') active = true;
       }
     }
   }
 });
 
 sock.on('error', (e) => { console.error('連線錯誤: ' + e.message); process.exit(5); });
-sock.on('close', () => { if (!connected) console.error('連線已關閉（未完成握手）'); });
+sock.on('close', () => {
+  console.error(connected ? '連線中斷，沒有等到結果；升級可能仍在進行，請看印表機螢幕，不要斷電。' : '連線已關閉（未完成握手）');
+  process.exit(5);
+});
