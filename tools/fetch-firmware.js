@@ -21,8 +21,10 @@ const CDN = process.env.BAMBU_CDN || 'public-cdn.bblmw.cn';
 
 // 建置雜湊與時間戳無法自行推算，取自官方下載頁。
 // 裝置路徑 C11 / 平台代號 p003 為整個 P1 系列共用。
+// hash 為 null 表示官方已發布、但下載連結還沒從官方頁抄進來，不可以自己推。
 const FIRMWARE = {
-  '01.10.00.00': { hash: '1e3106476a', ts: '20260330090748', note: '最新' },
+  '01.11.00.00': { hash: null, ts: null, note: '最新，下載連結待補' },
+  '01.10.00.00': { hash: '1e3106476a', ts: '20260330090748', note: '' },
   '01.09.01.00': { hash: '03755a3d8c', ts: '20260114204616', note: '跳板固件' },
   '01.09.00.00': { hash: 'f84b5fd835', ts: '20250825110848', note: '' },
   '01.08.02.00': { hash: 'e750866b34', ts: '20250529155803', note: '' },
@@ -47,6 +49,12 @@ if (!version) {
 const fw = FIRMWARE[version];
 if (!fw) {
   console.error(`未知版本 "${version}"。可用: ${Object.keys(FIRMWARE).join(', ')}`);
+  process.exit(2);
+}
+
+if (!fw.hash) {
+  console.error(`${version} 的下載連結尚未收錄，請到官方頁下載離線包:`);
+  console.error('  https://bambulab.cn/zh-cn/support/firmware-download/p1');
   process.exit(2);
 }
 
