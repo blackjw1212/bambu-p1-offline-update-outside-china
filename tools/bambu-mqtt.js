@@ -39,6 +39,7 @@ const FIRMWARE = {
   '01.09.00.00': { hash: 'f84b5fd835', ts: '20250825110848' },
   '01.09.01.00': { hash: '03755a3d8c', ts: '20260114204616' },
   '01.10.00.00': { hash: '1e3106476a', ts: '20260330090748' },
+  '01.11.00.00': { hash: '39da8ad376', ts: '20261214061040' },
 };
 const CDN = process.env.BAMBU_CDN || 'public-cdn.bblmw.cn';
 const otaUrl = (v) =>
